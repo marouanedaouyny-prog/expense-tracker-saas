@@ -1,17 +1,17 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
 import datetime
 
 app = FastAPI(title="SaaS Expense Tracker API")
 
 class Transaction(BaseModel):
     id: str
-    amount: float
-    category: str
-    date: str
-    description: str
-    type: str # 'income' or 'expense'
+    amount: float = Field(..., gt=0, description="Transaction amount must be positive")
+    category: str = Field(..., min_length=1, max_length=50)
+    date: str = Field(..., pattern=r'^\d{4}-\d{2}-\d{2}$', description="Date must be in YYYY-MM-DD format")
+    description: str = Field(..., min_length=1, max_length=200)
+    type: Literal['income', 'expense']
 
 class Summary(BaseModel):
     total_income: float
@@ -29,18 +29,26 @@ transactions_db = [
 
 @app.get("/transactions", response_model=List[Transaction])
 async def get_transactions():
-    return transactions_db
+    """Get all transactions from the database."""
+    try:
+        return transactions_db
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve transactions: {str(e)}")
 
 @app.get("/summary")
 async def get_summary():
-    income = sum(t["amount"] for t in transactions_db if t["type"] == "income")
-    expenses = sum(t["amount"] for t in transactions_db if t["type"] == "expense")
-    return {
-        "total_income": income,
-        "total_expenses": expenses,
-        "balance": income - expenses,
-        "savings_rate": round(((income - expenses) / income) * 100, 2) if income > 0 else 0
-    }
+    """Get financial summary including income, expenses, and balance."""
+    try:
+        income = sum(t["amount"] for t in transactions_db if t["type"] == "income")
+        expenses = sum(t["amount"] for t in transactions_db if t["type"] == "expense")
+        return {
+            "total_income": income,
+            "total_expenses": expenses,
+            "balance": income - expenses,
+            "savings_rate": round(((income - expenses) / income) * 100, 2) if income > 0 else 0
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to calculate summary: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn
